@@ -30,7 +30,7 @@ For sample devices:
 npm run simulate -- 100
 ```
 
-The simulator sends sample JSON every two seconds. Ctrl+C closes its connections. TCP chunks may split or combine device messages; chunk counts are not packet or message counts.
+The simulator sends short BSTPL frames every two seconds from device IDs SIM00001, SIM00002, …; add them to the allowlist to see them accepted in enforce mode. Ctrl+C closes its connections. TCP chunks may split or combine device messages; chunk counts are not packet or message counts.
 
 ## Checks
 
@@ -63,8 +63,47 @@ sudo systemctl enable --now iot-tcp-gateway
 | POST | `/api/connections/:id/disconnect` | Close a device socket |
 | GET | `/api/sessions` | Latest 100 persisted sessions |
 | GET | `/api/payloads` | Latest 100 received chunks |
+| GET / PUT | `/api/gateway/access-mode` | `{ "mode": "monitor" \| "enforce" }` (PUT: admin) |
+| GET / POST | `/api/devices` | Allowlist; POST `{ "deviceIds": [...] or "pasted text", "label"? }` (admin, ≤5,000 IDs) |
+| PATCH / DELETE | `/api/devices/:deviceId` | `{ "enabled"?, "label"? }` / remove (admin) |
+| GET | `/api/devices/detected` | Every device ID parsed from incoming data: protocol, storage status, customer, online, counters |
+| DELETE | `/api/devices/detected/:deviceId` | Forget a detected device (admin) |
+| GET / POST | `/api/customers` | Customers; POST `{ "code", "name" }` (admin) |
+| DELETE | `/api/customers/:id` | Delete a customer without mapped devices (admin) |
+| GET / PUT | `/api/customer-mappings` | Device-to-customer mapping; PUT `{ "deviceIds", "customerId" }` (admin) |
+| DELETE | `/api/customer-mappings/:deviceId` | Unassign a device (admin) |
 
 All `/api` routes except login require the session cookie. Socket.IO emits `stats_update` once per second and immediately on console connection. Historical tabs refresh on demand. Counters reset when the process restarts; received-byte totals do not decrease when devices disconnect. Outbound bytes stay zero because the gateway does not send protocol acknowledgements or commands.
+
+## Device allowlist and customer mapping
+
+The gateway reads the device ID from the first frame of each connection: the **Vehicle ID** field of BSTPL-17IS packets (`BSTPL$<n>,<Vehicle ID>,…#`, IMEI or up to 20 letters/digits) or the IMEI of AIS-140 frames (`$AIS140,…*XX`). IDs are compared in upper case. Until the ID is found (at most `DEVICE_ID_MAX_BYTES`, default 4,096), received bytes are held in memory, not stored.
+
+- **Monitor only** (default after migration): every connection is stored as before. Device IDs not on the allowlist show as *Not allowed* under **Detected devices**.
+- **Enforce**: only allowed devices are stored. For any other device ID, or when no ID is found, the held bytes are discarded, nothing is written (no session or payload row) and the connection closes with `DEVICE_NOT_ALLOWED` or `DEVICE_ID_NOT_FOUND` (the attempt still appears under Detected devices). Disabling or removing a device, or switching to enforce, closes matching live connections.
+
+The allowlist is held in memory, reloaded immediately after each console change and every 30 seconds (to pick up direct database edits). **Detected devices** lists every device ID parsed from incoming data, allowed or not: protocol (BSTPL or AIS140), online now, storage status (Stored / Not allowed / Disabled), customer, connection count, bytes received, first/last seen and last IP. From that page administrators allow or stop storing a device, pick its customer in place, or allow every device matching the current filter. Activity is written in batches every 5 seconds. `tcp_sessions.device_id` records the gateway's identification; `device_uid` remains owned by AIS-Core.
+
+**Customer mapping** is separate from the allowlist: assigning a device to a customer does not allow it, and removing a device from the allowlist keeps its customer. Manage both from the console sidebar (**Detected devices**, **Device allowlist**, **Customers**, **Customer mapping**); changes require the administrator role, reading does not.
+
+Rollout: apply the migration (adds `db/allowlist.sql`; the gateway refuses to start without it). On the EC2 host the environment file is root-only, so run it as root: `sudo /usr/local/bin/node --env-file=/etc/iot-gateway.env scripts/migrate.js`. Then `sudo systemctl restart iot-tcp-gateway`, add the fleet's device IDs (paste lists, or on Detected devices use **Allow storing** / **Allow all shown**), confirm the *Not allowed* filter only shows devices you want to block, then switch to **Enforce**.
+
+## Parsed data and live table
+
+For **allowed** devices only, the gateway also parses every BSTPL-17IS packet (`BSTPL$1` normal, `$2`–`$9` alerts) as it is stored, in the same ordered write queue as the raw chunks. Devices that are not allowed are never parsed. AIS-140 frames are left to AIS-Core.
+
+- `device_packets`: one row per packet, **partitioned by month** (`device_packets_YYYYMM`, plus `device_packets_default`). The gateway creates the current and next two months at startup and daily. Basic fields are typed columns; `device_clock` keeps the device date/time exactly as sent (`DDMMYY HHMMSS`); the 143 vehicle (CAN) fields are stored in `vehicle_data` (JSONB) keyed by name **exactly as sent**; the original packet is in `raw_frame`.
+- `device_live`: one row per device holding its latest packet. A packet replaces it only if it is not older, so late history (`H}`) packets never overwrite newer data.
+- `packet_parse_errors`: packets from allowed devices that could not be parsed, or whose Vehicle ID does not match the connection's device (at most 20 per connection).
+- `field_conversions`: conversion rules saved on the Field conversions page.
+
+**Device time.** The BSTPL date/time fields are read as IST (UTC+05:30) by default; set `DEVICE_TIME_OFFSET_MINUTES` (minutes east of UTC, `0` for UTC) and restart to change it. The Live data page has a **Clock check** column (receive time minus device time for live packets): *OK* within two minutes; about *5 h 30 m behind* means the device sends UTC. `device_clock` keeps the original text, so stored times can be recomputed if the setting was wrong.
+
+**Field conversions.** Vehicle fields are converted when read, never when stored: the baseline is hex → decimal (VIN as text, gear as documented). The **Field conversions** page lists all 143 fields with the latest raw value, the current conversion, a suggested conversion (from GB/T 32960 / SAE J1939 conventions, checked against the protocol sample) with a confidence level and the doubts, and how each behaves on recent packets (range seen, values outside the plausible range, not-available values). **Try** opens an editor that previews any rule on recent packets (optionally from one device); administrators can save it, apply the suggestion, or reset to hex → decimal. Saved rules apply at once to Live data and packet history, including old packets.
+
+**Nothing is deleted automatically** (packets, parse errors and detected devices are all kept). A full packet takes about 2.5 KB in `device_packets` plus indexes (about 22 MB per device per day at one packet every 10 s), in addition to the raw chunks in `raw_tcp_payloads`. Monthly partitions let a whole month be archived (for example exported, then detached and moved to cheaper storage) later without row-by-row deletes.
+
+Console: **Live data** (latest row per device, **History** for its recent packets), **Field conversions**, **Parse errors**. API: `GET /api/devices/live`, `GET /api/devices/:deviceId/packets?limit=` (≤1,000), `GET /api/packet-errors`, `GET /api/conversions`, `GET /api/conversions/samples?deviceId=&limit=`, `PUT` / `DELETE /api/conversions/:field` (admin). Apply `db/telemetry.sql` with the same migration command as above before restarting; the gateway refuses to start without it.
 
 ## Operational boundaries
 

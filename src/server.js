@@ -6,12 +6,22 @@ import { Server } from 'socket.io';
 import { createGateway } from './gateway.js';
 import { createAuth } from './auth.js';
 import { createUsersRouter } from './users.js';
+import { createDevicesRouter, loadPolicy, flushSeen } from './devices.js';
+import { createConversions } from './conversions.js';
 
 const { DATABASE_URL } = process.env;
 const pool = new Pool({ connectionString: DATABASE_URL, max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 2000, statement_timeout: 10000 });
 pool.on('error', error => console.error('PostgreSQL pool:', error.message));
 await pool.query('SELECT 1 FROM tcp_sessions LIMIT 1');
 await pool.query('SELECT 1 FROM console_users LIMIT 1');
+// Fails fast when db/allowlist.sql has not been applied (npm run migrate).
+const initialPolicy = await loadPolicy(pool);
+// Fails fast when db/telemetry.sql has not been applied.
+await pool.query('SELECT 1 FROM device_packets LIMIT 1');
+await pool.query('SELECT 1 FROM device_live LIMIT 1');
+const conversions = createConversions(pool);
+await conversions.load();
+await pool.query('SELECT ensure_device_packet_partitions(2)');
 // This deployment has one gateway process. Reconcile orphaned sessions before
 // accepting new devices after a forced process/host restart.
 if (process.env.RECONCILE_SESSIONS_ON_START !== 'false') {
@@ -29,7 +39,9 @@ const auth = createAuth(pool);
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback');
-app.use(express.json({ limit: '8kb' }));
+// Bulk device lists need larger bodies than other API calls.
+const smallJson = express.json({ limit: '8kb' }), bulkJson = express.json({ limit: '256kb' });
+app.use((req, res, next) => (/^\/api\/(devices|customer-mappings)\/?$/.test(req.path) ? bulkJson : smallJson)(req, res, next));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self'; script-src 'self'; frame-ancestors 'none'" });
   next();
@@ -64,6 +76,10 @@ app.use('/api', (req, res, next) => {
 });
 app.use('/api/users', createUsersRouter(pool));
 const gateway = createGateway(pool, {
+ policy: initialPolicy,
+ identifyBytes: Number(process.env.DEVICE_ID_MAX_BYTES || 4096),
+ // BSTPL date/time fields are device local time; IST (UTC+05:30) unless configured otherwise.
+ deviceTimeOffsetMinutes: Number(process.env.DEVICE_TIME_OFFSET_MINUTES ?? 330),
  maxConnections: Number(process.env.MAX_CONNECTIONS || 10000),
  maxConnectionsPerIP: Number(process.env.MAX_CONNECTIONS_PER_IP || 1000),
  firstDataTimeoutMs: Number(process.env.FIRST_DATA_TIMEOUT_MS || 60000),
@@ -71,6 +87,13 @@ const gateway = createGateway(pool, {
  bytesPerSecond: Number(process.env.TCP_BYTES_PER_SECOND || 65536),
  burstBytes: Number(process.env.TCP_BURST_BYTES || 262144)
 });
+let reloading = Promise.resolve();
+// Serialize reloads so an older allowlist never overwrites a newer one.
+const reloadPolicy = () => (reloading = reloading.catch(() => {}).then(async () => gateway.setPolicy(await loadPolicy(pool))));
+// A failed reload is retried by the 30-second refresh; the change itself is already saved.
+const reloadPolicySafely = () => reloadPolicy().catch(error => console.error('Allowlist reload:', error.message));
+app.use('/api', conversions.router);
+app.use('/api', createDevicesRouter(pool, { onChange: reloadPolicySafely, onlineDevices: () => gateway.onlineDevices(), decode: conversions.decode }));
 app.get('/api/me', (req, res) => res.json({ username: req.auth.username, role: req.auth.role }));
 app.post('/api/logout', async (req, res) => {
   await auth.logout(req.auth.tokenHash);
@@ -107,6 +130,11 @@ io.use(async (socket, next) => {
   } catch (error) { console.error(error.message); next(new Error('Authentication unavailable')); }
 });
 io.on('connection', socket => socket.emit('stats_update', gateway.snapshot()));
+async function flushSeenDevices() {
+  const entries = gateway.drainSeen();
+  try { await flushSeen(pool, entries); }
+  catch (error) { console.error('Detected device log:', error.message); }
+}
 let checking = false;
 let ticks = 0;
 const timer = setInterval(async () => {
@@ -119,6 +147,9 @@ const timer = setInterval(async () => {
     for (const socket of io.sockets.sockets.values()) if (!active.has(socket.data.tokenHash)) socket.disconnect(true);
     io.emit('stats_update', gateway.snapshot());
     if (++ticks % 60 === 0) await pool.query('DELETE FROM console_sessions WHERE expires_at<=CURRENT_TIMESTAMP');
+    if (ticks % 5 === 0) await flushSeenDevices();
+    if (ticks % 30 === 0) await reloadPolicySafely(); // picks up allowlist changes made directly in the database
+    if (ticks % 86400 === 0) await pool.query('SELECT ensure_device_packet_partitions(2)').catch(error => console.error('Partition maintenance:', error.message));
   } catch (error) {
     console.error('Session validation:', error.message);
     for (const socket of io.sockets.sockets.values()) socket.disconnect(true);
@@ -131,6 +162,6 @@ let stopping = false;
 async function shutdown() {
   if (stopping) return; stopping = true;
   const deadline = setTimeout(() => process.exit(1), 15000).unref();
-  clearInterval(timer); await gateway.close(); await new Promise(resolve => io.close(resolve)); await pool.end(); clearTimeout(deadline);
+  clearInterval(timer); await gateway.close(); await flushSeenDevices(); await new Promise(resolve => io.close(resolve)); await pool.end(); clearTimeout(deadline);
 }
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
