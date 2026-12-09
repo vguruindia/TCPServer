@@ -29,5 +29,14 @@ td .sub{display:block;color:#8a98a5;font-size:10px;margin-top:3px;font-family:in
 .conv-preview table{margin-top:10px;border:1px solid #edf1f5}
 .conv-preview td{padding:8px 14px}
 .conv-preview .summary{margin:0;font-weight:600;color:#233247}
+.conv-table td{white-space:normal;vertical-align:top;line-height:1.5}
+.lines>span{display:block}
+.lines .sub{display:block}
+.decision{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+td .decision button+button{margin-left:0}
+.conv-form label.check{flex-direction:row;display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0}
+.conv-form label.check input{width:18px;height:18px}
+.confirm-input{display:grid;gap:6px;font-size:12px;margin:0 0 16px}
+.confirm-input input{font:inherit;font-size:14px;border:1px solid #dce3ea;border-radius:5px;padding:9px 10px}
 .chip{display:inline-block;padding:3px 8px;border-radius:99px;font-size:10px;font-weight:600}
 .chip.ok{background:#e3f6f0;color:#0d7560}.chip.bad{background:#fbeaea;color:#a84848}.chip.muted{background:#eef2f5;color:#5f7282}.chip.warn{background:#fdf2dc;color:#8a5a00}

@@ -76,8 +76,9 @@ function customerCell(row) {
 }
 const deviceFilters = { all: ['All devices', () => true], not_allowed: ['Not allowed', r => r.status === 'not_allowed'], allowed: ['Allowed', r => r.status === 'allowed'],
   disabled: ['Disabled', r => r.status === 'disabled'], unassigned: ['No customer', r => !r.customer_id], online: ['Online now', r => r.online] };
-const conversionFilters = { all: ['All fields', () => true], doubt: ['Doubts (unknown / possible)', r => ['unknown', 'possible'].includes(r.suggestion?.confidence)],
-  flagged: ['Out of range now', r => r.current.outOfRange > 0], custom: ['Custom conversion saved', r => r.custom], unchanged: ['Still hex → decimal', r => !r.custom] };
+const conversionFilters = { all: ['All fields', () => true], pending: ['Pending review', r => r.status === 'pending'], accepted: ['Accepted', r => r.status === 'accepted'],
+  rejected: ['Rejected', r => r.status === 'rejected'], confirmed: ['Confirmed (official)', r => r.status === 'confirmed'],
+  doubt: ['Suggestion is a doubt', r => ['unknown', 'possible'].includes(r.suggestion?.confidence)], flagged: ['Out of range now', r => r.current.outOfRange > 0] };
 
 // Conversions: text of a rule, a decoded value, and statistics over sample packets.
 const num = v => Number.isInteger(v) ? String(v) : String(Number(v.toFixed(6)));
@@ -111,6 +112,36 @@ function statsText(s, rule) {
   return [range && `${range}${rule?.unit ? ' '+rule.unit : ''}`, s.outOfRange && `${s.outOfRange} out of range`, s.notAvailable && `${s.notAvailable} n/a`, s.invalid && `${s.invalid} not hex`].filter(Boolean).join(' · ') || '—';
 }
 const confidenceChip = c => !c ? '—' : chip(c === 'confirmed' ? 'Documented' : c === 'likely' ? 'Likely' : c === 'possible' ? 'Possible – check' : 'Unknown – doubt', c === 'confirmed' || c === 'likely' ? 'ok' : c === 'possible' ? 'warn' : 'bad');
+// A cell of stacked lines; strings in sub positions (objects {sub}) are shown small and grey.
+function lines(...items) {
+  const span = document.createElement('span'); span.className = 'lines';
+  for (const item of items.filter(i => i !== null && i !== undefined && i !== '')) {
+    if (item instanceof Node) { const wrap = document.createElement('span'); wrap.append(item); span.append(wrap); }
+    else if (typeof item === 'object') { const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = item.sub; span.append(sub); }
+    else { const line = document.createElement('span'); line.textContent = item; span.append(line); }
+  }
+  return span;
+}
+const STATUS = { pending: ['Pending review', 'muted'], accepted: ['Accepted', 'ok'], rejected: ['Rejected', 'bad'], confirmed: ['Confirmed (official)', 'ok'] };
+const sameRule = (a, b) => a && b && ['type', 'scale', 'offset', 'unit', 'min', 'max'].every(k => (a[k] ?? null) === (b[k] ?? null)) && JSON.stringify(a.invalid ?? []) === JSON.stringify(b.invalid ?? []) && JSON.stringify(a.enum ?? null) === JSON.stringify(b.enum ?? null);
+function decisionCell(row) {
+  const [label, kind] = STATUS[row.status] ?? STATUS.pending;
+  const usesSuggestion = row.status === 'accepted' && sameRule(row.rule, row.suggestion);
+  const box = lines(chip(label, kind), row.status === 'accepted' ? { sub: usesSuggestion ? 'suggested conversion' : 'own conversion' } : null,
+    row.updated_by ? { sub: `${row.updated_by} · ${date(row.updated_at)}` } : null);
+  const buttons = document.createElement('span'); buttons.className = 'decision';
+  const add = (text, kindClass, onClick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (kindClass) b.className = kindClass; b.onclick = onClick; buttons.append(b); };
+  if (isAdmin() && row.suggestion && row.status !== 'confirmed' && !usesSuggestion)
+    add('Accept', 'ok', () => mutate(() => send(`conversions/${row.name}/accept`, 'POST'), `${row.description}: suggestion accepted.`));
+  if (isAdmin() && row.suggestion && row.status !== 'rejected' && row.status !== 'confirmed')
+    add('Reject', '', () => confirmAction('Reject the suggestion?', `${row.description} will stay hex → decimal and be marked as reviewed. You can change this later.`, 'Reject',
+      reason => send(`conversions/${row.name}/reject`, 'POST', { reason }), { input: 'Reason (optional)' }));
+  add(isAdmin() ? 'Edit' : 'Try', 'ok', () => openConversion(row));
+  if (isAdmin() && row.status !== 'pending')
+    add('Undo', '', () => confirmAction('Undo the decision?', `${row.description} goes back to Pending review with hex → decimal.`, 'Undo', () => send(`conversions/${row.name}`, 'DELETE')));
+  box.append(buttons);
+  return box;
+}
 function twoLines(main, sub) { const span = document.createElement('span'); span.textContent = main; const small = document.createElement('span'); small.className = 'sub'; small.textContent = sub; span.append(small); return span; }
 function clockCell(seconds) {
   if (seconds === null || seconds === undefined) return '—';
@@ -129,8 +160,10 @@ async function loadConversionRows() {
     return { ...f, raws, latest: raws[0], current: fieldStats(f.rule, raws), suggested: fieldStats(f.suggestion, raws) };
   });
 }
-function confirmAction(title, text, label, run) {
+function confirmAction(title, text, label, run, { input = null } = {}) {
   $('confirm-title').textContent = title; $('confirm-text').textContent = text; $('confirm-disconnect').textContent = label;
+  $('confirm-input-label').hidden = !input; $('confirm-input').value = '';
+  if (input) $('confirm-input-caption').textContent = input;
   pendingConfirm = run; $('confirm').showModal();
 }
 async function mutate(run, success) {
@@ -158,14 +191,16 @@ const config = {
                   : action('Enable', () => mutate(() => send(`devices/${path(row.device_id)}`, 'PATCH', { enabled: true }), `${row.device_id} enabled.`), 'ok'),
       action('Remove', () => confirmAction('Remove device?', `${row.device_id} will be removed from the allowlist. In enforce mode its data is discarded from now on and any live connection closes. Its customer mapping is kept.`, 'Remove', () => send(`devices/${path(row.device_id)}`, 'DELETE')))] },
   conversions: { title: 'Field conversions', table: 'Vehicle data fields (BSTPL 22–164)', caption: 'Baseline is hex → decimal. Compare it with the suggested conversion on recent packets (last 7 days, up to 300), try your own, and save what fits. Stored data is never changed.', search: 'Search field or note…', empty: 'No fields.', load: loadConversionRows, filters: conversionFilters,
-    columns: ['#','Field','Latest raw','Current conversion','Current value','Seen with current','Suggested conversion','Suggested value','Seen with suggestion','Confidence','Notes and doubts','Action'],
-    values: row => [String(row.number), twoLines(row.description, row.name), row.latest ?? '—', twoLines(ruleText(row.rule), row.custom ? `custom · ${row.updated_by || ''}` : 'baseline'),
-      shownValue(row.latest === undefined ? null : decodeValue(row.latest, row.rule)), statsText(row.current, row.rule), ruleText(row.suggestion),
-      row.suggestion ? shownValue(row.latest === undefined ? null : decodeValue(row.latest, row.suggestion)) : '—', row.suggestion ? statsText(row.suggested, row.suggestion) : '—',
-      confidenceChip(row.suggestion?.confidence), { text: [row.suggestion?.reason, row.custom && row.rule.note ? `Saved note: ${row.rule.note}` : ''].filter(Boolean).join(' ') || '—', wrap: true }],
-    actions: row => [action('Try', () => openConversion(row), 'ok'),
-      ...(isAdmin() && row.suggestion && JSON.stringify(row.suggestion) !== JSON.stringify(row.rule) ? [action('Use suggestion', () => mutate(() => send(`conversions/${row.name}`, 'PUT', { ...row.suggestion, note: row.suggestion.reason }), `${row.description}: suggested conversion saved.`))] : []),
-      ...(isAdmin() && row.custom ? [action('Reset', () => confirmAction('Reset to hex → decimal?', `${row.description} goes back to the baseline conversion.`, 'Reset', () => send(`conversions/${row.name}`, 'DELETE')))] : [])], actionsForAll: true },
+    tableClass: 'conv-table',
+    columns: ['#','Field','Latest raw','In use now','Suggested','Notes and doubts','Decision'],
+    values: row => {
+      const latest = v => row.latest === undefined ? '—' : shownValue(decodeValue(row.latest, v));
+      return [String(row.number), lines(row.description, { sub: row.name }), row.latest ?? '—',
+        lines(latest(row.rule), { sub: ruleText(row.rule) }, { sub: `Seen: ${statsText(row.current, row.rule)}` }),
+        row.suggestion ? lines(latest(row.suggestion), { sub: ruleText(row.suggestion) }, { sub: `Seen: ${statsText(row.suggested, row.suggestion)}` }, confidenceChip(row.suggestion.confidence)) : 'No suggestion',
+        { text: [row.suggestion?.reason, row.custom && row.rule.note && !row.rule.note.startsWith('Accepted suggestion') ? `Decision note: ${row.rule.note}` : ''].filter(Boolean).join(' ') || '—', wrap: true },
+        decisionCell(row)];
+    } },
   live: { title: 'Live data', table: 'Latest data per device', caption: 'The most recent parsed packet from each allowed device · updates every 5 seconds', search: 'Search device, customer or firmware…', empty: 'No parsed data yet. Allowed devices appear here after their first BSTPL packet.', source: 'devices/live', autoRefresh: true,
     columns: ['Device ID','Customer','Live','Packet','Device time','Clock check','Position','Speed','SOC','Ignition','Main power','Int. battery','Satellites · GSM','Firmware','Received','Action'],
     values: row => [row.device_id, row.customer_name ? `${row.customer_name} (${row.customer_code})` : '—', liveCell(row.online), packetChip(row.packet_name, row.live), twoLines(date(row.device_time), `sent as ${row.device_clock || '—'}`), clockCell(row.clock_offset_seconds),
@@ -242,6 +277,7 @@ function render() {
   const conf = config[view]; $('table-title').replaceChildren(document.createTextNode(conf.table+' '));
   const count = document.createElement('span'); count.className = 'count'; count.textContent = rows.length; $('table-title').append(count);
   const actionsShown = conf.actions && (isAdmin() || conf.actionsForAll);
+  $('table-body').closest('table').className = conf.tableClass || '';
   const head = document.createElement('tr'); conf.columns.filter(label => label !== 'Action' || actionsShown).forEach(label => { const th = document.createElement('th'); th.textContent = label; head.append(th); }); $('table-head').replaceChildren(head);
   const query = $('search').value.toLowerCase();
   const match = conf.filters?.[$('filter').value]?.[1] ?? (() => true);
@@ -275,7 +311,7 @@ function render() {
 $('cancel-disconnect').onclick = () => $('confirm').close();
 $('confirm-disconnect').onclick = async () => {
   const button = $('confirm-disconnect'), run = pendingConfirm; button.disabled = true;
-  try { await run(); $('confirm').close(); await refresh(); }
+  try { await run($('confirm-input').value.trim()); $('confirm').close(); await refresh(); }
   catch (error) { $('confirm').close(); $('notice').textContent = error.message; }
   finally { button.disabled = false; }
 };
@@ -325,10 +361,11 @@ api('me').then(showConsole).catch(showLogin);
 // Field conversions editor: try a rule on the sample packets, then save it (administrators).
 let editing = null;
 const form = $('conv-form');
-function fillForm(rule) {
+function fillForm(rule, official = false) {
   form.type.value = rule.type; form.scale.value = rule.scale ?? 1; form.offset.value = rule.offset ?? 0; form.unit.value = rule.unit ?? '';
   form.min.value = rule.min ?? ''; form.max.value = rule.max ?? ''; form.invalid.value = (rule.invalid || []).join(', ');
   form.enum.value = rule.enum ? Object.entries(rule.enum).map(([k, v]) => `${k}=${v}`).join('\n') : ''; form.note.value = rule.note ?? rule.reason ?? '';
+  form.official.checked = official;
   preview();
 }
 function formRule() {
@@ -361,7 +398,7 @@ function openConversion(row) {
   $('conv-status').textContent = '';
   form.querySelector('button[type=submit]').hidden = !isAdmin();
   $('conv-device').value = sampleDevice;
-  fillForm(row.rule);
+  fillForm(row.rule, row.status === 'confirmed');
   $('conversion-panel').hidden = false;
   $('conversion-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -381,6 +418,6 @@ form.addEventListener('submit', async event => {
   const { rule, error } = formRule(), status = $('conv-status');
   status.classList.remove('error');
   if (error) { status.textContent = error; status.classList.add('error'); return; }
-  try { await send(`conversions/${editing.name}`, 'PUT', rule); status.textContent = 'Saved. Live data and packet history now use this conversion.'; const name = editing.name; await refresh(); editing = rows.find(r => r.name === name) ?? editing; }
+  try { await send(`conversions/${editing.name}`, 'PUT', { ...rule, status: form.official.checked ? 'confirmed' : 'accepted' }); status.textContent = form.official.checked ? 'Saved as the official method. Live data and packet history now use it.' : 'Saved and accepted. Live data and packet history now use this conversion.'; const name = editing.name; await refresh(); editing = rows.find(r => r.name === name) ?? editing; }
   catch (e) { status.textContent = e.message; status.classList.add('error'); }
 });

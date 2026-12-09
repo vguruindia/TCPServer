@@ -121,3 +121,6 @@ CREATE TABLE IF NOT EXISTS field_conversions (
  updated_by VARCHAR(128),
  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Review decision: accepted (suggestion or own rule), rejected (suggestion rejected, baseline kept),
+-- confirmed (official method from the manufacturer). Fields without a row are pending review.
+ALTER TABLE field_conversions ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'accepted';

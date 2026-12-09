@@ -51,8 +51,8 @@ test('normalizeRule validates console input', () => {
 test('conversion API: admins save and reset rules, users only read, and decoding follows the saved rule', async t => {
   const saved = new Map();
   const pool = { async query(sql, args) {
-    if (sql.startsWith('SELECT field')) return { rows: [...saved].map(([field, rule]) => ({ field, rule, updated_by: 'tester', updated_at: null })) };
-    if (sql.startsWith('INSERT INTO field_conversions')) { saved.set(args[0], JSON.parse(args[1])); return { rows: [] }; }
+    if (sql.startsWith('SELECT field')) return { rows: [...saved].map(([field, { rule, status }]) => ({ field, rule, status, updated_by: 'tester', updated_at: null })) };
+    if (sql.startsWith('INSERT INTO field_conversions')) { saved.set(args[0], { rule: JSON.parse(args[1]), status: args[2] }); return { rows: [] }; }
     if (sql.startsWith('DELETE FROM field_conversions')) { saved.delete(args[0]); return { rows: [] }; }
     return { rows: [{ device_id: 'A1', vehicle_data: { soc: '03CD' } }] };
   } };
@@ -72,7 +72,23 @@ test('conversion API: admins save and reset rules, users only read, and decoding
   assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 973);
   assert.equal((await call('conversions/soc', 'PUT', { type: 'hex', scale: 0.1, unit: '%', min: 0, max: 100 })).status, 200);
   assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 97.3);
-  assert.equal((await call('conversions')).body.find(f => f.name === 'soc').custom, true);
+  const status = async name => (await call('conversions')).body.find(f => f.name === name).status;
+  assert.equal(await status('soc'), 'accepted');
   assert.equal((await call('conversions/soc', 'DELETE')).status, 200);
   assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 973);
+  assert.equal(await status('soc'), 'pending');
+  // Accept applies the suggestion; reject keeps hex → decimal with the reason; official method overrides both.
+  assert.equal((await call('conversions/soc/accept', 'POST')).status, 200);
+  assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 97.3);
+  assert.equal((await call('conversions/soc/reject', 'POST', { reason: 'scale unknown' })).status, 200);
+  assert.equal(await status('soc'), 'rejected');
+  assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 973);
+  assert.match(saved.get('soc').rule.note, /scale unknown/);
+  assert.equal((await call('conversions/soc', 'PUT', { type: 'hex', scale: 0.1, unit: '%', status: 'confirmed' })).status, 200);
+  assert.equal(await status('soc'), 'confirmed');
+  assert.equal(conversions.decode({ soc: '03CD' }).soc.value, 97.3);
+  assert.equal((await call('conversions/soc', 'PUT', { type: 'hex', status: 'rejected' })).status, 400);
+  assert.equal((await call('conversions/vin/accept', 'POST')).status, 200);
+  role = 'user';
+  for (const [path, method] of [['conversions/soc/accept', 'POST'], ['conversions/soc/reject', 'POST'], ['conversions/soc', 'DELETE']]) assert.equal((await call(path, method)).status, 403);
 });
