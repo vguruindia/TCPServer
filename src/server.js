@@ -78,8 +78,8 @@ app.use('/api/users', createUsersRouter(pool));
 const gateway = createGateway(pool, {
  policy: initialPolicy,
  identifyBytes: Number(process.env.DEVICE_ID_MAX_BYTES || 4096),
- // BSTPL date/time fields are device local time; IST (UTC+05:30) unless configured otherwise.
- deviceTimeOffsetMinutes: Number(process.env.DEVICE_TIME_OFFSET_MINUTES ?? 330),
+ // BSTPL date/time fields are UTC (confirmed from live devices: read as IST they were 5 h 30 m behind).
+ deviceTimeOffsetMinutes: Number(process.env.DEVICE_TIME_OFFSET_MINUTES ?? 0),
  maxConnections: Number(process.env.MAX_CONNECTIONS || 10000),
  maxConnectionsPerIP: Number(process.env.MAX_CONNECTIONS_PER_IP || 1000),
  firstDataTimeoutMs: Number(process.env.FIRST_DATA_TIMEOUT_MS || 60000),

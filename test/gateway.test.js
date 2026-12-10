@@ -196,7 +196,7 @@ test('allowed devices: each BSTPL packet is parsed and stored with the live row,
   const stored = calls.filter(c => c.sql.startsWith('WITH p AS'));
   assert.deepEqual(stored.map(c => [c.params[0], c.params[3], c.params[11]]), [['SIM00001', 'NORMAL', 42], ['SIM00001', 'OVER_SPEEDING', 42]]);
   assert.equal(stored[0].params[23], one);
-  assert.equal(stored[0].params[6].toISOString(), '2026-12-09T04:45:00.000Z', 'IST device time stored as UTC');
+  assert.equal(stored[0].params[6].toISOString(), '2026-12-09T10:15:00.000Z', 'device time is UTC');
   assert.ok(stored[0].params[4], 'session id recorded');
   assert.equal(gateway.snapshot().packets, 2);
   socket.destroy();

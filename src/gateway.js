@@ -9,7 +9,7 @@ export function createGateway(pool, {
   maxConnections = 10000, maxConnectionsPerIP = 1000,
   firstDataTimeoutMs = 60000, idleTimeoutMs = 3600000,
   bytesPerSecond = 65536, burstBytes = 262144,
-  identifyBytes = 4096, maxDevicesTracked = 10000, parsePackets = true, maxParseErrorsLogged = 20, deviceTimeOffsetMinutes = 330,
+  identifyBytes = 4096, maxDevicesTracked = 10000, parsePackets = true, maxParseErrorsLogged = 20, deviceTimeOffsetMinutes = 0,
   policy: initialPolicy = { mode: 'monitor', allowed: new Set() },
   onError = console.error
 } = {}) {

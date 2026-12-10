@@ -13,9 +13,9 @@ test('parses the protocol document sample', () => {
   const p = parseFrame(SAMPLE);
   assert.equal(p.deviceId, '860560067200198');
   assert.deepEqual([p.packetType, p.packetName, p.gpsValid, p.live], [1, 'NORMAL', true, true]);
-  assert.equal(p.deviceTime.toISOString(), '2025-03-02T22:55:25.000Z', 'device date/time read as IST by default');
+  assert.equal(p.deviceTime.toISOString(), '2025-03-03T04:25:25.000Z', 'device date/time read as UTC by default');
   assert.equal(p.deviceClock, '030325 042525');
-  assert.equal(parseFrame(SAMPLE, { utcOffsetMinutes: 0 }).deviceTime.toISOString(), '2025-03-03T04:25:25.000Z');
+  assert.equal(parseFrame(SAMPLE, { utcOffsetMinutes: 330 }).deviceTime.toISOString(), '2025-03-02T22:55:25.000Z', 'IST when configured');
   assert.deepEqual([p.latitude, p.longitude, p.speedKmph, p.odometer, p.heading, p.satellites, p.gsmSignal], [17.347904, 78.515053, 20, 0, 88, 44, 27]);
   assert.deepEqual([p.boxOpen, p.internalBatteryV, p.mainPower, p.ignition, p.firmware], [false, 4.19, true, true, 'V8.0.6']);
   assert.equal(p.vehicleFieldCount, 143);

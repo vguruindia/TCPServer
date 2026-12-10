@@ -78,7 +78,7 @@ const decimal = (value, name, max) => {
   return n;
 };
 
-// Device date DDMMYY and time HHMMSS in the device's local time (UTC + offsetMinutes; IST = 330).
+// Device date DDMMYY and time HHMMSS in the device's clock time (UTC + offsetMinutes; devices send UTC, so 0).
 // Returns null when they are not a real date and time.
 function deviceTime(d, t, offsetMinutes) {
   if (!/^\d{6}$/.test(d) || !/^\d{6}$/.test(t)) return null;
@@ -89,9 +89,7 @@ function deviceTime(d, t, offsetMinutes) {
   return valid ? new Date(time.getTime() - offsetMinutes * 60000) : null;
 }
 
-export const IST_OFFSET_MINUTES = 330;
-
-export function parseFrame(frame, { utcOffsetMinutes = IST_OFFSET_MINUTES } = {}) {
+export function parseFrame(frame, { utcOffsetMinutes = 0 } = {}) {
   if (frame.length > MAX_FRAME) throw new ParseError('frame too long');
   if (!/^BSTPL\$\d,[\x20-\x7e]*#$/.test(frame)) throw new ParseError('expected BSTPL$<type>,…# with printable characters');
   const f = frame.slice(0, -1).split(',');

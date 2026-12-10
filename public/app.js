@@ -148,7 +148,7 @@ function clockCell(seconds) {
   const abs = Math.abs(seconds), text = abs < 3600 ? `${Math.round(abs/60)} min` : `${Math.floor(abs/3600)} h ${Math.round(abs%3600/60)} m`;
   if (abs <= 120) return chip(`OK (${seconds >= 0 ? '+' : '−'}${abs} s)`, 'ok');
   const c = chip(seconds > 0 ? `Device ${text} behind` : `Device ${text} ahead`, 'warn');
-  c.title = Math.abs(abs - 19800) <= 600 ? (seconds > 0 ? 'About 5 h 30 m: the device probably sends UTC, not IST. Set DEVICE_TIME_OFFSET_MINUTES=0.' : 'About 5 h 30 m ahead: check DEVICE_TIME_OFFSET_MINUTES.') : 'Device clock and gateway clock disagree (or the packet was delayed).';
+  c.title = Math.abs(abs - 19800) <= 600 ? (seconds > 0 ? 'About 5 h 30 m behind: the gateway reads device time as IST but the device sends UTC. Check DEVICE_TIME_OFFSET_MINUTES (should be 0).' : 'About 5 h 30 m ahead: the device sends IST. Set DEVICE_TIME_OFFSET_MINUTES=330.') : 'Device clock and gateway clock disagree (or the packet was delayed).';
   return c;
 }
 let convSamples = [], sampleDevice = '';

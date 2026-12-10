@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS device_packets (
  packet_name VARCHAR(32) NOT NULL,
  session_id UUID,                        -- tcp_sessions.id (no foreign key on a partitioned table)
  received_at TIMESTAMPTZ NOT NULL,       -- when the gateway received the packet
- device_time TIMESTAMPTZ,                -- device date/time converted with DEVICE_TIME_OFFSET_MINUTES (IST by default)
+ device_time TIMESTAMPTZ,                -- device date/time converted with DEVICE_TIME_OFFSET_MINUTES (UTC by default)
  device_clock VARCHAR(13),               -- device date/time exactly as sent: "DDMMYY HHMMSS"
  gps_valid BOOLEAN NOT NULL,
  latitude DOUBLE PRECISION,
