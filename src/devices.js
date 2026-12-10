@@ -122,7 +122,7 @@ export function createDevicesRouter(pool, { onChange = async () => {}, onlineDev
     const { rows } = await pool.query(`SELECT l.device_id, l.packet_name, l.received_at, l.device_time, l.device_clock,
       CASE WHEN l.live AND l.device_time IS NOT NULL THEN EXTRACT(EPOCH FROM (l.received_at - l.device_time))::int END AS clock_offset_seconds,
       l.gps_valid, l.latitude, l.longitude,
-      l.speed_kmph, l.odometer, l.heading, l.satellites, l.gsm_signal, l.box_open, l.internal_battery_v::float AS internal_battery_v,
+      l.speed_kmph, l.odometer::float AS odometer, l.heading, l.satellites, l.gsm_signal, l.box_open, l.internal_battery_v::float AS internal_battery_v,
       l.main_power, l.ignition, l.firmware, l.live, l.vehicle_data, c.code AS customer_code, c.name AS customer_name
       FROM device_live l LEFT JOIN device_customers m ON m.device_id=l.device_id LEFT JOIN customers c ON c.id=m.customer_id
       ORDER BY l.received_at DESC LIMIT 20000`);
@@ -134,7 +134,7 @@ export function createDevicesRouter(pool, { onChange = async () => {}, onlineDev
     if (!id) return res.status(400).json({ error: 'Invalid device ID' });
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 1000);
     const { rows } = await pool.query(`SELECT id::text, packet_name, received_at, device_time, device_clock, gps_valid, latitude, longitude, speed_kmph,
-      odometer, ignition, main_power, internal_battery_v::float AS internal_battery_v, live, vehicle_data
+      odometer::float AS odometer, ignition, main_power, internal_battery_v::float AS internal_battery_v, live, vehicle_data
       FROM device_packets WHERE device_id=$1 ORDER BY received_at DESC, id DESC LIMIT $2`, [id, limit]);
     res.json(rows.map(row => ({ ...row, values: decode(row.vehicle_data) })));
   }));

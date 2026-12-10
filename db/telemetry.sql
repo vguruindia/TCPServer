@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS device_packets (
  latitude DOUBLE PRECISION,
  longitude DOUBLE PRECISION,
  speed_kmph SMALLINT,
- odometer BIGINT,
+ odometer NUMERIC(12,3),               -- whole on V8.x firmware; decimal (e.g. 54.294) on SC_1_0
  heading SMALLINT,
  satellites SMALLINT,
  gsm_signal SMALLINT,
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS device_live (
  latitude DOUBLE PRECISION,
  longitude DOUBLE PRECISION,
  speed_kmph SMALLINT,
- odometer BIGINT,
+ odometer NUMERIC(12,3),               -- whole on V8.x firmware; decimal (e.g. 54.294) on SC_1_0
  heading SMALLINT,
  satellites SMALLINT,
  gsm_signal SMALLINT,
@@ -101,6 +101,17 @@ CREATE TABLE IF NOT EXISTS device_live (
  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ALTER TABLE device_live ADD COLUMN IF NOT EXISTS device_clock VARCHAR(13);
+
+-- odometer was BIGINT; SC_1_0 firmware sends decimals, so widen it (rewrites the tables once).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='device_packets' AND column_name='odometer' AND data_type='bigint') THEN
+    ALTER TABLE device_packets ALTER COLUMN odometer TYPE NUMERIC(12,3);
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='device_live' AND column_name='odometer' AND data_type='bigint') THEN
+    ALTER TABLE device_live ALTER COLUMN odometer TYPE NUMERIC(12,3);
+  END IF;
+END $$;
 
 -- Lets the live backfill (src/backfill.js) read one session's latest raw chunks without scanning the table.
 -- On a large raw_tcp_payloads this build blocks inserts while it runs; create it beforehand with

@@ -36,6 +36,15 @@ test('keeps extra vehicle fields from newer firmware under positional names', ()
   assert.equal(p.vehicleData.field_165, 'AA');
   assert.equal(p.vehicleData.field_166, 'BB');
 });
+test('parses SC_1_0 firmware packets with a decimal odometer', () => {
+  // Basic fields from a live 860560062406097 packet, with the document's vehicle block.
+  const frame = 'BSTPL$1,860560062406097,A,101226,013342,17.429028,N,78.339386,E,0,54.294,025,31,23,0,4.19,1,0,0,SC_1_0,0,' + SAMPLE.slice(SAMPLE.indexOf('{'));
+  const p = parseFrame(frame);
+  assert.deepEqual([p.deviceId, p.odometer, p.heading, p.satellites, p.gsmSignal, p.firmware, p.vehicleFieldCount], ['860560062406097', 54.294, 25, 31, 23, 'SC_1_0', 143]);
+  assert.equal(p.deviceTime.toISOString(), '2026-12-10T01:33:42.000Z');
+  for (const bad of ['54.2945', '-1', '1e3', '54.'])
+    assert.throws(() => parseFrame(frame.replace(',54.294,', `,${bad},`)), /odometer/, bad);
+});
 test('rejects malformed packets with a reason', () => {
   for (const [frame, reason] of [
     [SAMPLE.replace(',A,030325', ',X,030325'), /GPS validity/],

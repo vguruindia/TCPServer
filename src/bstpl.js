@@ -70,6 +70,11 @@ const int = (value, name, max = 2147483647) => {
   if (n > max) throw new ParseError(`${name} out of range`);
   return n;
 };
+// Odometer: whole number (V8.x firmware) or decimal with up to 3 places (SC_1_0 firmware, e.g. 54.294).
+const odometer = value => {
+  if (!/^\d{1,9}(\.\d{1,3})?$/.test(value)) throw new ParseError('odometer must be a number (up to 3 decimals)');
+  return Number(value);
+};
 const flag = (value, name) => { if (value !== '0' && value !== '1') throw new ParseError(`${name} must be 0 or 1`); return value === '1'; };
 const decimal = (value, name, max) => {
   if (!/^\d{1,3}(\.\d+)?$/.test(value)) throw new ParseError(`${name} must be a decimal number`);
@@ -130,7 +135,7 @@ export function parseFrame(frame, { utcOffsetMinutes = 0 } = {}) {
     deviceClock: `${f[3]} ${f[4]}`.slice(0, 13),
     latitude, longitude,
     speedKmph: int(f[9], 'speed', 999),
-    odometer: int(f[10], 'odometer', 999999999),
+    odometer: odometer(f[10]),
     heading: int(f[11], 'direction', 360),
     satellites: int(f[12], 'satellites', 99),
     gsmSignal: int(f[13], 'GSM signal', 99),
