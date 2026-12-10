@@ -102,6 +102,11 @@ CREATE TABLE IF NOT EXISTS device_live (
 );
 ALTER TABLE device_live ADD COLUMN IF NOT EXISTS device_clock VARCHAR(13);
 
+-- Lets the live backfill (src/backfill.js) read one session's latest raw chunks without scanning the table.
+-- On a large raw_tcp_payloads this build blocks inserts while it runs; create it beforehand with
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_raw_payloads_session ON raw_tcp_payloads(session_id, id);
+CREATE INDEX IF NOT EXISTS idx_raw_payloads_session ON raw_tcp_payloads(session_id, id);
+
 -- Packets from allowed devices that could not be parsed, so format problems are visible.
 CREATE TABLE IF NOT EXISTS packet_parse_errors (
  id BIGSERIAL PRIMARY KEY,

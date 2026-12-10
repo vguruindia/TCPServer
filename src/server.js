@@ -8,6 +8,7 @@ import { createAuth } from './auth.js';
 import { createUsersRouter } from './users.js';
 import { createDevicesRouter, loadPolicy, flushSeen } from './devices.js';
 import { createConversions } from './conversions.js';
+import { createLiveBackfill } from './backfill.js';
 
 const { DATABASE_URL } = process.env;
 const pool = new Pool({ connectionString: DATABASE_URL, max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 2000, statement_timeout: 10000 });
@@ -90,8 +91,10 @@ const gateway = createGateway(pool, {
 let reloading = Promise.resolve();
 // Serialize reloads so an older allowlist never overwrites a newer one.
 const reloadPolicy = () => (reloading = reloading.catch(() => {}).then(async () => gateway.setPolicy(await loadPolicy(pool))));
+// Allowed devices without a live row get their latest packet from stored raw data (e.g. sent before they were allowed).
+const liveBackfill = createLiveBackfill(pool, { utcOffsetMinutes: Number(process.env.DEVICE_TIME_OFFSET_MINUTES ?? 0), onError: error => console.error('Live backfill:', error.message) });
 // A failed reload is retried by the 30-second refresh; the change itself is already saved.
-const reloadPolicySafely = () => reloadPolicy().catch(error => console.error('Allowlist reload:', error.message));
+const reloadPolicySafely = () => reloadPolicy().then(() => { liveBackfill.run(); }, error => console.error('Allowlist reload:', error.message));
 app.use('/api', conversions.router);
 app.use('/api', createDevicesRouter(pool, { onChange: reloadPolicySafely, onlineDevices: () => gateway.onlineDevices(), decode: conversions.decode }));
 app.get('/api/me', (req, res) => res.json({ username: req.auth.username, role: req.auth.role }));
