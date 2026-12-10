@@ -222,7 +222,7 @@ const config = {
       { code: row.values ? Object.entries(row.values).map(([k, d]) => `${k}=${shownValue(d)}${d.status === 'out_of_range' ? ' [out of range]' : ''} (${d.raw})`).join('  ') : '—' }] },
   parseErrors: { title: 'Parse errors', table: 'Packets that could not be parsed', caption: 'From allowed devices, last 30 days · at most 20 logged per connection', search: 'Search device or error…', empty: 'No parse errors. Every packet from allowed devices was understood.', source: 'packet-errors',
     columns: ['Device ID','Received','Error','Packet start'], values: row => [row.device_id || '—', date(row.received_at), row.error, { code: row.frame_excerpt || '' }] },
-  detected: { title: 'Detected devices', table: 'Devices sending data', caption: 'Every IMEI / Vehicle ID parsed from incoming packets · updates every 5 seconds', search: 'Search IMEI, customer or IP…', empty: 'No device IDs have been parsed yet. They appear here as soon as a device sends its first packet.', source: 'devices/detected', filters: deviceFilters,
+  detected: { title: 'Detected devices', table: 'Devices sending data', caption: 'Every IMEI / Vehicle ID parsed from incoming packets · updates every 5 seconds', search: 'Search IMEI, customer or IP…', empty: 'No device IDs have been parsed yet. They appear here as soon as a device sends its first packet.', source: 'devices/detected', filters: deviceFilters, defaultFilter: 'not_allowed',
     columns: ['IMEI / Device ID','Protocol','Live','Storage','Customer','Connections','Data received','First seen','Last seen','Last IP','Action'],
     values: row => [row.device_id, row.protocol || '—', liveCell(row.online), storageChip(row.status), customerCell(row), row.connections.toLocaleString(), formatBytes(row.bytes_received), date(row.first_seen_at), date(row.last_seen_at), row.last_ip || '—'],
     actions: row => !isAdmin() ? [] : [
@@ -269,6 +269,7 @@ function setView(name, button, crumb) {
   const conf = config[view];
   $('filter').hidden = !conf.filters; $('bulk-allow').hidden = view !== 'detected' || !isAdmin();
   $('filter').replaceChildren(...Object.entries(conf.filters || {}).map(([key, [label]]) => new Option(label, key)));
+  if (conf.defaultFilter) $('filter').value = conf.defaultFilter;
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b === button));
   document.querySelectorAll('[data-panel]').forEach(panel => panel.hidden = panel.dataset.panel !== view || (panel.classList.contains('admin-only') && !isAdmin()));
   document.querySelectorAll('form.admin-only').forEach(form => form.hidden = !isAdmin());
@@ -312,8 +313,10 @@ function render() {
     $('table-body').append(tr);
   }
   $('empty').hidden = filtered.length > 0;
-  $('empty').querySelector('h3').textContent = query ? 'No matching records' : view === 'connections' ? 'Waiting for connections' : 'No records yet';
-  $('empty').querySelector('p').textContent = query ? 'Try a different search.' : conf.empty;
+  const filteredOut = !query && rows.length > 0; // records exist, the filter hides them all
+  const allLabel = Object.values(conf.filters || {})[0]?.[0];
+  $('empty').querySelector('h3').textContent = query || filteredOut ? 'No matching records' : view === 'connections' ? 'Waiting for connections' : 'No records yet';
+  $('empty').querySelector('p').textContent = query ? 'Try a different search.' : filteredOut ? `Nothing matches this filter. Choose “${allLabel}” to see all ${rows.length}.` : conf.empty;
   $('empty').querySelector('code').hidden = !['connections','sessions','payloads'].includes(view);
 }
 $('cancel-disconnect').onclick = () => $('confirm').close();
