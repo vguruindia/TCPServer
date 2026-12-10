@@ -1,5 +1,5 @@
 import { decodeValue, normalizeRule } from '/decode.js';
-import { resolveTheme, nextTheme, readStored, writeStored } from '/theme.js';
+import { setupThemeToggle } from '/theme.js';
 const $ = id => document.getElementById(id);
 let socket, view = 'connections', stats, rows = [], shown = [], previous, user = null, pendingConfirm = null, customers = [], ticks = 0;
 const samples = Array(60).fill(0);
@@ -34,30 +34,13 @@ $('login-form').addEventListener('submit', async event => {
   try { const result = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); form.password.value = ''; $('login-error').textContent = ''; showConsole(result); }
   catch (error) { $('login-error').textContent = error.message; } finally { button.disabled = false; }
 });
-// Theme: theme-init.js already applied it before paint; keep the toggles' labels in step and follow the OS
-// while the user has not chosen.
-const themeButtons = [$('theme-toggle'), $('login-theme-toggle')];
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-// Reading window.localStorage itself throws in some browsers when storage is blocked.
-const storage = (() => { try { return window.localStorage; } catch { return undefined; } })();
-let themeChosen = readStored(storage) !== null; // also true after a toggle this session, even if it could not be saved
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const next = nextTheme(theme);
-  for (const button of themeButtons) {
-    button.setAttribute('aria-label', `Switch to ${next} theme`);
-    button.title = `Switch to ${next} theme`;
-    button.firstElementChild.textContent = next === 'dark' ? '☾' : '☀';
-  }
-}
-applyTheme(resolveTheme(readStored(storage), darkQuery.matches));
-for (const button of themeButtons) button.onclick = () => {
-  const theme = nextTheme(document.documentElement.dataset.theme);
-  writeStored(storage, theme);
-  themeChosen = true;
-  applyTheme(theme);
-};
-darkQuery.addEventListener('change', event => { if (!themeChosen) applyTheme(event.matches ? 'dark' : 'light'); });
+// Theme: theme-init.js applied it before paint; this keeps the toggles working. Guarded so a theme
+// problem stays cosmetic.
+try {
+  const storage = (() => { try { return window.localStorage; } catch { return undefined; } })(); // the getter itself can throw
+  setupThemeToggle({ root: document.documentElement, buttons: [$('theme-toggle'), $('login-theme-toggle')], storage,
+    darkQuery: window.matchMedia?.('(prefers-color-scheme: dark)') });
+} catch (error) { console.error('Theme toggle:', error); }
 $('logout').onclick = async () => { try { await api('logout', { method: 'POST' }); showLogin(); } catch (error) { $('notice').textContent = error.message; } };
 function update(data) {
   stats = data;

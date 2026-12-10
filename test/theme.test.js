@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { THEME_KEY, resolveTheme, nextTheme, readStored, writeStored } from '../public/theme.js';
+import { THEME_KEY, resolveTheme, nextTheme, readStored, writeStored, setupThemeToggle } from '../public/theme.js';
 
 test('a saved light or dark choice wins over the OS preference', () => {
   assert.equal(resolveTheme('dark', false), 'dark');
@@ -62,4 +62,57 @@ test('login shows the white logo in the dark theme and the blue one in the light
   assert.match(login, /class="login-logo logo-on-dark" src="\/brand\/olectra-logo-white\.svg"/);
   assert.match(css, /:root\[data-theme=dark\] \.logo-on-light\{display:none\}/);
   assert.match(css, /:root:not\(\[data-theme=dark\]\) \.logo-on-dark\{display:none\}/);
+});
+
+// Fakes for setupThemeToggle: a root element, two toggle buttons and a media query.
+function fakes({ stored = null, dark = false, legacyQuery = false } = {}) {
+  const data = new Map(stored === null ? [] : [[THEME_KEY, stored]]);
+  const storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const root = { dataset: {} };
+  const button = () => ({ attrs: {}, title: '', firstElementChild: { textContent: '' }, setAttribute(k, v) { this.attrs[k] = v; } });
+  const buttons = [button(), button()];
+  const listeners = [];
+  const darkQuery = { matches: dark };
+  if (legacyQuery) darkQuery.addListener = fn => listeners.push(fn); else darkQuery.addEventListener = (type, fn) => listeners.push(fn);
+  const osChange = matches => listeners.forEach(fn => fn({ matches }));
+  return { data, storage, root, buttons, darkQuery, osChange };
+}
+test('toggle setup applies the resolved theme and labels both buttons with the next theme', () => {
+  const f = fakes({ dark: true });
+  setupThemeToggle(f);
+  assert.equal(f.root.dataset.theme, 'dark');
+  for (const b of f.buttons) { assert.equal(b.attrs['aria-label'], 'Switch to light theme'); assert.equal(b.firstElementChild.textContent, '☀'); }
+});
+test('clicking a toggle switches, saves, and stops following the OS', () => {
+  const f = fakes();
+  setupThemeToggle(f);
+  f.buttons[1].onclick();
+  assert.equal(f.root.dataset.theme, 'dark');
+  assert.equal(f.data.get(THEME_KEY), 'dark');
+  f.osChange(false);
+  assert.equal(f.root.dataset.theme, 'dark');
+});
+test('an invalid saved value still follows OS changes live', () => {
+  const f = fakes({ stored: 'auto' });
+  setupThemeToggle(f);
+  assert.equal(f.root.dataset.theme, 'light');
+  f.osChange(true);
+  assert.equal(f.root.dataset.theme, 'dark');
+});
+test('a media query with only the old addListener API works, and a missing one does not throw', () => {
+  const f = fakes({ legacyQuery: true });
+  setupThemeToggle(f);
+  f.osChange(true);
+  assert.equal(f.root.dataset.theme, 'dark');
+  const g = fakes();
+  assert.doesNotThrow(() => setupThemeToggle({ ...g, darkQuery: undefined }));
+  assert.equal(g.root.dataset.theme, 'light');
+});
+test('brand SVGs colour their paths with attributes, not a <style> block the CSP could block', () => {
+  for (const name of ['olectra-logo', 'olectra-logo-white', 'olectra-icon', 'olectra-icon-white']) {
+    const svg = read(`brand/${name}.svg`);
+    assert.doesNotMatch(svg, /<style/, name);
+    const paths = svg.match(/<path\b[^>]*>/g) ?? [];
+    assert.ok(paths.length > 0 && paths.every(p => /fill="#(2b5ba1|ffffff)"/.test(p)), name);
+  }
 });
