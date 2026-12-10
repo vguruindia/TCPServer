@@ -26,7 +26,7 @@ const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p
 const TEXT = [['text', 'surface'], ['text', 'bg'], ['text-muted', 'surface'], ['text-muted', 'surface-2'], ['text-faint', 'surface'],
   ['text-faint', 'surface-2'], ['accent-text', 'surface'], ['on-primary', 'primary'], ['on-danger', 'danger'],
   ['sidebar-text', 'sidebar'], ['sidebar-faint', 'sidebar'], ['sidebar-active-text', 'sidebar-active-bg'], ['ok-text', 'ok-bg'],
-  ['warn-text', 'warn-bg'], ['bad-text', 'bad-bg'], ['muted-chip-text', 'muted-chip-bg']];
+  ['warn-text', 'warn-bg'], ['bad-text', 'bad-bg'], ['muted-chip-text', 'muted-chip-bg'], ['hero-text', 'hero-bg']];
 const UI = [['focus', 'surface'], ['online', 'surface'], ['chart', 'surface'], ['primary', 'surface']];
 
 for (const [name, t] of Object.entries(themes)) {
