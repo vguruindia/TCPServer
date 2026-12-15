@@ -86,6 +86,8 @@ footer{display:flex;justify-content:space-between;padding:13px 23px;background:v
 .login-hero img{display:block;width:120%;max-width:none;height:auto;margin-top:32px}
 .login .theme-toggle{position:absolute;top:20px;right:20px}
 .primary{background:var(--primary);color:var(--on-primary);border:0;border-radius:5px;padding:12px;font-weight:600}.primary:hover{background:var(--primary-hover)}
+.password-field{position:relative;display:block}.password-field input{width:100%;padding-right:40px}
+.password-toggle{position:absolute;top:50%;right:6px;transform:translateY(-50%);border:0;background:transparent;color:var(--text-muted);display:grid;place-items:center;padding:5px;border-radius:4px}.password-toggle svg{display:block}.password-toggle .icon-eye-off,.password-toggle[aria-pressed=true] .icon-eye{display:none}.password-toggle[aria-pressed=true] .icon-eye-off{display:block}.password-toggle:hover{color:var(--text);background:var(--surface-2)}
 .login [role=alert]{font-size:12px;color:var(--bad-text)}
 dialog{border:1px solid var(--border);border-radius:10px;padding:28px;max-width:430px;color:var(--text);background:var(--surface)}
 dialog::backdrop{background:color-mix(in srgb,var(--sidebar) 55%,transparent)}

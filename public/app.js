@@ -29,9 +29,16 @@ function showConsole(current) {
   socket.on('connect_error', () => { $('live').textContent = 'Connection unavailable'; api('me').catch(() => {}); });
   socket.on('stats_update', update);
 }
+function setPasswordVisible(visible) {
+  const input = $('login-password'), toggle = $('password-toggle');
+  input.type = visible ? 'text' : 'password';
+  toggle.setAttribute('aria-pressed', String(visible)); toggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+}
+setPasswordVisible(false);
+$('password-toggle').addEventListener('click', () => { const input = $('login-password'); setPasswordVisible(input.type === 'password'); input.focus(); });
 $('login-form').addEventListener('submit', async event => {
-  event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button'); button.disabled = true;
-  try { const result = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); form.password.value = ''; $('login-error').textContent = ''; showConsole(result); }
+  event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button[type=submit]'); button.disabled = true;
+  try { const result = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); form.password.value = ''; setPasswordVisible(false); $('login-error').textContent = ''; showConsole(result); }
   catch (error) { $('login-error').textContent = error.message; } finally { button.disabled = false; }
 });
 // Theme: theme-init.js applied it before paint; this keeps the toggles working. Guarded so a theme
